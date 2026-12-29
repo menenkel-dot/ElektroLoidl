@@ -367,18 +367,17 @@ export const api = {
     }));
   },
 
-  addProjectMaterial: async (projectId: string, name: string, quantity: string, categoryId: string | null) => {
+  addProjectMaterials: async (projectId: string, rows: { name: string; quantity: string; categoryId: string }[]) => {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) throw new Error('Nicht angemeldet.');
-    const { data, error } = await supabase.from('project_materials').insert([{
+    const { error } = await supabase.from('project_materials').insert(rows.map(({ name, quantity, categoryId }) => ({
       project_id: projectId,
       user_id: user.id,
       name: name.trim(),
       quantity: quantity.trim(),
-      category_id: categoryId,
-    }]).select().single();
+      category_id: categoryId || null,
+    })));
     if (error) throw error;
-    return data;
   },
 
   updateProjectMaterial: async (id: string, name: string, quantity: string, categoryId: string | null) => {
@@ -397,10 +396,11 @@ export const api = {
     return true;
   },
 
-  getMaterialCategories: async () => {
+  getMaterialCategories: async (projectId: string) => {
     const { data, error } = await supabase
       .from('material_categories')
       .select('id, name, created_at')
+      .eq('project_id', projectId)
       .order('name', { ascending: true });
     if (error) throw error;
     return data.map(category => ({
@@ -410,10 +410,10 @@ export const api = {
     }));
   },
 
-  addMaterialCategory: async (name: string) => {
+  addMaterialCategory: async (projectId: string, name: string) => {
     const { data, error } = await supabase
       .from('material_categories')
-      .insert([{ name: name.trim() }])
+      .insert([{ project_id: projectId, name: name.trim() }])
       .select()
       .single();
     if (error) throw error;

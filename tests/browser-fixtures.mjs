@@ -23,6 +23,8 @@ const archivedProjectId = '20000000-0000-0000-0000-000000000002';
 const clientId = '40000000-0000-0000-0000-000000000001';
 const documentKeys = new Map();
 const newTimeEntries = [];
+const materialCategories = [];
+const materials = [];
 const billedEntries = new Set();
 const reportProjects = [
   { id: projectId, name: 'Neubau Musterstraße' },
@@ -79,6 +81,22 @@ function responseData(request) {
   if (url.pathname.endsWith('/project_notes')) return [{ id: 'note-1', project_id: projectId, user_id: adminId, text: 'Dokumentation vom Administrator', created_at: '2026-09-03T10:30:00Z' }];
   if (url.pathname.endsWith('/project_members')) return [{ id: 'member-1', project_id: projectId, user_id: adminId }];
   if (url.pathname.endsWith('/clients')) return [{ id: clientId, name: 'Testkunde' }];
+  if (url.pathname.endsWith('/material_categories')) {
+    if (request.method === 'POST') {
+      const category = { ...JSON.parse(request.postData)[0], id: crypto.randomUUID() };
+      materialCategories.push(category);
+      return category;
+    }
+    return materialCategories.filter(c => url.searchParams.get('project_id') === 'eq.' + c.project_id);
+  }
+  if (url.pathname.endsWith('/project_materials')) {
+    if (request.method === 'POST') {
+      for (const row of JSON.parse(request.postData)) {
+        materials.push({ ...row, id: crypto.randomUUID(), created_at: new Date().toISOString() });
+      }
+    }
+    return materials.filter(m => url.searchParams.get('project_id') === 'eq.' + m.project_id);
+  }
   if (url.pathname.endsWith('/time_entries') && request.method === 'POST') {
     const [entry] = JSON.parse(request.postData);
     const saved = { ...entry, id: crypto.randomUUID() };
@@ -129,6 +147,8 @@ function responseData(request) {
     }));
     return {
       total_minutes: 810 + recorded.reduce((total, entry) => total + entry.duration_minutes, 0),
+      billed_minutes: entries.reduce((sum, entry) => sum + (entry.billed ? entry.duration_minutes : 0), 0)
+        + 270 * [1, 2, 3].filter(i => billedEntries.has(`entry-${i}`)).length,
       count: 3 + recorded.length,
       members: [{ user_id: employeeId, name: 'Muster Mitarbeiter', minutes: 810 }],
       entries: [...entries, ...[1, 2, 3].map(i => ({

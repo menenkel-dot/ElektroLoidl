@@ -30,7 +30,19 @@ export function ProjectTimeSummary({ projectId, userId }: { projectId: string; u
     {billing.isError && <p role="alert" className="px-6 pt-4 text-sm text-red-600">Abrechnungsstatus konnte nicht gespeichert werden. Bitte erneut versuchen.</p>}
     {data && <>
       <div className="space-y-3 border-b border-slate-100 p-6">
-        <p className="text-xl font-bold text-slate-900">{formatHours(data.total_minutes / 60)} h <span className="text-sm font-normal text-slate-500">gesamt · {data.count} Buchungen</span></p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xl font-bold text-slate-900">{formatHours(data.total_minutes / 60)} h <span className="text-sm font-normal text-slate-500">gesamt · {data.count} Buchungen</span></p>
+          {data.billed_minutes != null && <dl aria-live="polite" className="flex flex-wrap gap-x-6 gap-y-2 text-sm tabular-nums">
+            <div>
+              <dt className="text-slate-500">Abgerechnet</dt>
+              <dd className="font-semibold text-emerald-700 dark:text-emerald-400">{formatHours(data.billed_minutes / 60)} h</dd>
+            </div>
+            <div>
+              <dt className="text-slate-500">Offen</dt>
+              <dd className="font-semibold text-slate-900">{formatHours((data.total_minutes - data.billed_minutes) / 60)} h</dd>
+            </div>
+          </dl>}
+        </div>
         <ul className="flex flex-wrap gap-2">{data.members.map(member => <li key={member.user_id} className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">{member.name}: <strong>{formatHours(member.minutes / 60)} h</strong></li>)}</ul>
       </div>
       {data.count === 0 && <p className="p-6 text-sm text-slate-500">Noch keine Arbeitszeiten für diesen Auftrag gebucht.</p>}

@@ -32,6 +32,7 @@ export type RecentProjectNote = {
 export type NoteCursor = { before_time: string; before_id: string } | undefined;
 export type ProjectTimeSummary = {
   total_minutes: number;
+  billed_minutes: number;
   count: number;
   members: { user_id: string; name: string; minutes: number }[];
   entries: {

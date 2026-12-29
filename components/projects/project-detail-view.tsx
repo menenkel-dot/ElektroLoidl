@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { exportProjectPdf } from '@/lib/project-pdf';
 import { ProjectTimeSummary } from './project-time-summary';
+import { MaterialEntryForm } from './material-entry-form';
 import { ProjectDocumentsCard } from './project-documents-card';
 import { EntryModal } from '@/components/time/entry-modal';
 import { useEffect, useMemo, useState, useRef } from 'react';
@@ -63,7 +64,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   const [editingNoteText, setEditingNoteText] = useState('');
   const [isMemberModalOpen, setIsMemberModalOpen] = useState(false);
   const [isTimeEntryOpen, setIsTimeEntryOpen] = useState(false);
-  const [isMaterialModalOpen, setIsMaterialModalOpen] = useState(false);
+  const [addingMaterial, setAddingMaterial] = useState(false);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [editingMaterial, setEditingMaterial] = useState<ProjectMaterial | null>(null);
   const [expandedMaterialGroups, setExpandedMaterialGroups] = useState<Record<string, boolean>>(() => {
@@ -93,8 +94,8 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
     queryFn: () => api.getProjectMaterials(projectId) as Promise<ProjectMaterial[]>
   });
   const { data: materialCategories = [], isLoading: categoriesLoading } = useQuery<MaterialCategory[]>({
-    queryKey: ['materialCategories'],
-    queryFn: () => api.getMaterialCategories() as Promise<MaterialCategory[]>,
+    queryKey: ['materialCategories', projectId],
+    queryFn: () => api.getMaterialCategories(projectId) as Promise<MaterialCategory[]>,
   });
   const { data: allUsers, isLoading: usersLoading } = useQuery({ queryKey: ['users'], queryFn: api.getUsers });
   const { data: assignments, isLoading: assignmentsLoading } = useQuery({ queryKey: ['assignments'], queryFn: api.getAssignments });
@@ -265,7 +266,6 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   const handleEditMaterial = (material: ProjectMaterial) => {
     if (isArchived) return;
     setEditingMaterial(material);
-    setIsMaterialModalOpen(true);
   };
 
   const handleArchive = () => {
@@ -471,7 +471,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 <h3 className="text-[16px] font-bold text-slate-900 leading-none">Materialliste</h3>
               </div>
               <div className="flex flex-wrap items-center justify-end gap-3">
-                {isAdmin && !isArchived && (
+                {!isArchived && (
                   <button
                     type="button"
                     onClick={() => setIsCategoryModalOpen(true)}
@@ -481,10 +481,10 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                     Kategorien verwalten
                   </button>
                 )}
-                {!isArchived && (
+                {!isArchived && !addingMaterial && (
                   <button
                     type="button"
-                    onClick={() => { setEditingMaterial(null); setIsMaterialModalOpen(true); }}
+                    onClick={() => setAddingMaterial(true)}
                     className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-blue-600 hover:text-blue-700 transition-colors"
                   >
                     <Plus className="w-4 h-4" />
@@ -493,6 +493,10 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 )}
               </div>
             </div>
+            {!isArchived && addingMaterial && (
+              <MaterialEntryForm key={projectId} projectId={projectId} categories={materialCategories}
+                onClose={() => setAddingMaterial(false)} />
+            )}
             <div className="p-6">
               {materialsLoading || categoriesLoading ? (
                 <div className="text-slate-400 text-sm">Lade Material...</div>
@@ -794,15 +798,13 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
         />
       )}
 
-      {!isArchived && isMaterialModalOpen && (
-        <MaterialModal 
-          projectId={projectId}
+      {!isArchived && editingMaterial && (
+        <MaterialModal
           material={editingMaterial}
           categories={materialCategories}
-          onClose={() => { setIsMaterialModalOpen(false); setEditingMaterial(null); }}
+          onClose={() => setEditingMaterial(null)}
           onSuccess={() => {
             queryClient.invalidateQueries({ queryKey: ['projectMaterials', projectId] });
-            setIsMaterialModalOpen(false);
             setEditingMaterial(null);
           }}
         />
@@ -810,10 +812,11 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
 
       {!isArchived && isCategoryModalOpen && (
         <MaterialCategoriesModal
+          projectId={projectId}
           categories={materialCategories}
           onClose={() => setIsCategoryModalOpen(false)}
           onChanged={() => {
-            queryClient.invalidateQueries({ queryKey: ['materialCategories'] });
+            queryClient.invalidateQueries({ queryKey: ['materialCategories', projectId] });
             queryClient.invalidateQueries({ queryKey: ['projectMaterials', projectId] });
           }}
         />
@@ -945,14 +948,12 @@ function getMaterialCategoryError(error: unknown) {
 }
 
 function MaterialModal({
-  projectId,
   material,
   categories,
   onClose,
   onSuccess,
 }: {
-  projectId: string;
-  material: ProjectMaterial | null;
+  material: ProjectMaterial;
   categories: MaterialCategory[];
   onClose: () => void;
   onSuccess: () => void;
@@ -962,12 +963,10 @@ function MaterialModal({
   const [categoryId, setCategoryId] = useState(material?.categoryId || '');
 
   const mutation = useMutation({
-    mutationFn: () => material 
-      ? api.updateProjectMaterial(material.id, name, quantity, categoryId || null)
-      : api.addProjectMaterial(projectId, name, quantity, categoryId || null),
+    mutationFn: () => api.updateProjectMaterial(material.id, name, quantity, categoryId || null),
     onSuccess: () => {
       onSuccess();
-      toast.success(material ? 'Material aktualisiert' : 'Material hinzugefügt');
+      toast.success('Material aktualisiert');
     },
     onError: (error: unknown) => {
       toast.error('Fehler: ' + getMaterialCategoryError(error));
@@ -989,7 +988,7 @@ function MaterialModal({
           <div className="relative transform overflow-hidden rounded-2xl bg-white text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-md">
             <div className="px-6 py-5 border-b border-slate-100">
                <h3 className="text-[18px] font-bold text-slate-900 leading-none">
-                 {material ? 'Material bearbeiten' : 'Material hinzufügen'}
+                 Material bearbeiten
                </h3>
             </div>
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
@@ -1028,7 +1027,7 @@ function MaterialModal({
                   ))}
                 </select>
                 {categories.length === 0 && (
-                  <p className="mt-1.5 text-[12px] text-slate-500">Ein Admin kann über „Kategorien verwalten“ Kategorien anlegen.</p>
+                  <p className="mt-1.5 text-[12px] text-slate-500">Neue Kategorien kannst du über „Kategorien verwalten“ anlegen.</p>
                 )}
               </div>
 
@@ -1038,7 +1037,7 @@ function MaterialModal({
                   disabled={!name || !quantity || mutation.isPending} 
                   className="flex-1 justify-center rounded-lg bg-blue-600 px-3 py-2.5 text-[14px] font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 transition-colors"
                 >
-                  {mutation.isPending ? 'Wird gespeichert...' : material ? 'Speichern' : 'Hinzufügen'}
+                  {mutation.isPending ? 'Wird gespeichert...' : 'Speichern'}
                 </button>
                 <button type="button" onClick={onClose} className="flex-1 justify-center rounded-lg bg-white px-3 py-2.5 text-[14px] font-semibold text-slate-700 shadow-sm border border-slate-200 hover:bg-slate-50 transition-colors">
                   Abbrechen
@@ -1053,10 +1052,12 @@ function MaterialModal({
 }
 
 function MaterialCategoriesModal({
+  projectId,
   categories,
   onClose,
   onChanged,
 }: {
+  projectId: string;
   categories: MaterialCategory[];
   onClose: () => void;
   onChanged: () => void;
@@ -1066,7 +1067,7 @@ function MaterialCategoriesModal({
   const [editingName, setEditingName] = useState('');
 
   const addMutation = useMutation({
-    mutationFn: () => api.addMaterialCategory(newName),
+    mutationFn: () => api.addMaterialCategory(projectId, newName),
     onSuccess: () => {
       setNewName('');
       onChanged();
@@ -1116,7 +1117,7 @@ function MaterialCategoriesModal({
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
               <div>
                 <h3 id="material-categories-title" className="text-[18px] font-bold text-slate-900">Materialkategorien</h3>
-                <p className="mt-1 text-[12px] text-slate-500">Diese Kategorien stehen in allen Aufträgen zur Verfügung.</p>
+                <p className="mt-1 text-[12px] text-slate-500">Diese Kategorien gelten nur für diesen Auftrag.</p>
               </div>
               <button type="button" onClick={onClose} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Kategorieverwaltung schließen">
                 <X className="h-5 w-5" />

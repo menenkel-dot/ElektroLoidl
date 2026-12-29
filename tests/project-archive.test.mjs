@@ -165,10 +165,13 @@ async function setup() {
              ('${blockedProject}', '${employee}', current_date, current_date + 1);
     insert into storage.objects(bucket_id, name) values ('project-images', '${project}/existing.jpg');
   `);
+  await db.exec('drop policy project_materials_insert on public.project_materials');
+  await db.exec(await readFile(new URL('../supabase/migrations/20260903181043_add_material_categories.sql', import.meta.url), 'utf8'));
   await db.exec(migration);
   await db.exec(await readFile(new URL('../supabase/migrations/20260907201059_fix_audit_findings.sql', import.meta.url), 'utf8'));
   await db.exec(documentsMigration);
   await db.exec(await readFile(new URL('../supabase/migrations/20261229192619_billed_time_entries.sql', import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261229194530_project_billing_totals.sql', import.meta.url), 'utf8'));
   await db.exec(await readFile(new URL('../supabase/migrations/20261229192618_admin_project_note_updates.sql', import.meta.url), 'utf8'));
   return db;
 }
@@ -203,6 +206,7 @@ test('only admins manage billing marks and employee corrections preserve them', 
     const before = await summary();
     const id = before.entries[0].id;
     assert.equal(before.entries[0].billed, false);
+    assert.equal(before.billed_minutes, 0);
     const mark = () => db.query('insert into billed_time_entries(entry_id) values ($1) on conflict do nothing', [id]);
     await asUser(db, employee);
     await assert.rejects(mark(), /row-level security/);
@@ -212,6 +216,7 @@ test('only admins manage billing marks and employee corrections preserve them', 
     const marked = await summary();
     assert.equal(marked.entries[0].billed, true);
     assert.equal(marked.total_minutes, before.total_minutes);
+    assert.equal(marked.billed_minutes, before.total_minutes);
     assert.deepEqual(marked.members, before.members);
     await asUser(db, employee);
     assert.equal((await db.query('delete from billed_time_entries returning entry_id')).rows.length, 0);
@@ -221,12 +226,73 @@ test('only admins manage billing marks and employee corrections preserve them', 
     await asUser(db, otherEmployee);
     assert.equal((await summary()).entries[0].billed, true);
     await db.query('delete from billed_time_entries where entry_id = $1', [id]);
+    assert.equal((await summary()).billed_minutes, 0);
     assert.deepEqual((await summary()).entries[0], { ...before.entries[0], description: 'Korrektur' });
     await mark();
     await asUser(db, employee);
     await db.query('delete from time_entries where id = $1', [id]);
     await asUser(db, admin);
     assert.equal((await db.query('select * from billed_time_entries')).rows.length, 0);
+  } finally {
+    await db.close();
+  }
+});
+
+test('billing totals include entries beyond the first page', async () => {
+  const db = await setup();
+  try {
+    await asUser(db, admin);
+    await db.query('insert into billed_time_entries select id from time_entries where project_id = $1', [project]);
+    await db.query(`insert into time_entries(project_id,user_id,date,start_time,end_time,duration_minutes,material_recorded_confirmed)
+      select $1,$2,current_date + i,'08:00','09:30',90,true from generate_series(1,25) i`, [project, employee]);
+    for (const page of [0, 1]) {
+      const { rows: [{ result }] } = await db.query('select get_project_time_summary($1,$2) as result', [project, page]);
+      assert.equal(result.billed_minutes, 60);
+      assert.equal(result.total_minutes - result.billed_minutes, 25 * 90);
+      assert.equal(result.entries[0].billed, page === 1);
+    }
+  } finally {
+    await db.close();
+  }
+});
+
+test('material categories are copied only where used, and isolated by project', async () => {
+  const db = await setup();
+  try {
+    await db.exec(`
+      insert into material_categories(name) values ('Kabel'), ('Leer');
+      insert into project_materials(project_id,user_id,name,quantity)
+        values ('${blockedProject}','${employee}','Leitung','30 m');
+      update project_materials set category_id = (select id from material_categories where name='Kabel');
+    `);
+    await db.exec(await readFile(new URL('../supabase/migrations/20261229194531_project_material_categories.sql', import.meta.url), 'utf8'));
+    await asUser(db, employee);
+    const categories = async () => (await db.query('select * from material_categories')).rows;
+    const copies = await categories();
+    assert.equal(copies.length, 2);
+    const local = copies.find(c => c.project_id === project);
+    const other = copies.find(c => c.project_id === blockedProject);
+    assert.notEqual(local.id, other.id);
+    assert.equal((await db.query('select * from project_materials m join material_categories c on c.id=m.category_id and c.project_id=m.project_id')).rows.length, 2);
+    await db.query("update material_categories set name='EG' where id=$1", [local.id]);
+    assert.equal((await categories()).find(c => c.id === other.id).name, 'Kabel');
+    const create = () => db.query("insert into material_categories(project_id,name) values($1,'Garage')", [project]);
+    await create();
+    const batch = category => db.query(`insert into project_materials(project_id,user_id,name,quantity,category_id)
+      values ($1,$2,'A','25 m',$3), ($1,$2,'B','8 Stück',$4)`, [project, employee, local.id, category]);
+    await assert.rejects(batch(other.id), /foreign key/);
+    await batch(local.id);
+    await db.query('delete from material_categories where id=$1', [local.id]);
+    assert.equal((await db.query('select * from project_materials where project_id=$1 and category_id is null',[project])).rows.length, 3);
+    await asUser(db, otherEmployee);
+    assert.equal((await categories()).length, 0);
+    await assert.rejects(create(), /row-level security/);
+    await asUser(db, admin);
+    await db.query('update projects set archived_at=now() where id=$1',[project]);
+    assert.equal((await categories()).length, 2);
+    assert.equal((await db.query('delete from material_categories where project_id=$1 returning id',[project])).rows.length, 0);
+    await asUser(db, employee);
+    assert.equal((await categories()).length, 1);
   } finally {
     await db.close();
   }
