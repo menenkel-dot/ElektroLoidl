@@ -298,6 +298,34 @@ test('material categories are copied only where used, and isolated by project', 
   }
 });
 
+test('only admins see and toggle material billing, independent of edits', async () => {
+  const db = await setup();
+  try {
+    await db.exec(await readFile(new URL('../supabase/migrations/20261229195814_billed_project_materials.sql', import.meta.url), 'utf8'));
+    const id = (await db.query('select id from project_materials')).rows[0].id;
+    const mark = () => db.query('insert into billed_project_materials values ($1) on conflict do nothing', [id]);
+    const visible = async () => (await db.query('select * from billed_project_materials')).rows.length;
+    const clear = async () => (await db.query('delete from billed_project_materials returning material_id')).rows.length;
+    await asUser(db, employee);
+    await assert.rejects(mark(), /row-level security/);
+    await asUser(db, admin);
+    await mark();
+    await mark();
+    await asUser(db, employee);
+    assert.equal(await visible(), 0);
+    assert.equal(await clear(), 0);
+    assert.equal((await db.query("update project_materials set quantity='12 m' where id=$1 returning id", [id])).rows.length, 1);
+    await asUser(db, admin);
+    assert.equal(await visible(), 1);
+    assert.equal(await clear(), 1);
+    await mark();
+    await db.query('delete from project_materials where id=$1', [id]);
+    assert.equal(await visible(), 0);
+  } finally {
+    await db.close();
+  }
+});
+
 test('existing projects stay open and only admins can archive them', async () => {
   const db = await setup();
   try {

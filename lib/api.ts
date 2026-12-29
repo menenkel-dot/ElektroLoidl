@@ -348,10 +348,20 @@ export const api = {
     return true;
   },
 
-  getProjectMaterials: async (projectId: string) => {
-    const { data, error } = await supabase
-      .from('project_materials')
-      .select('*, category:material_categories(id, name)')
+  setMaterialBilled: async (materialId: string, billed: boolean) => {
+    const table = supabase.from('billed_project_materials');
+    const { error } = billed
+      ? await table.upsert({ material_id: materialId }, { ignoreDuplicates: true })
+      : await table.delete().eq('material_id', materialId);
+    if (error) throw error;
+  },
+
+  getProjectMaterials: async (projectId: string, includeBilling: boolean) => {
+    const table = supabase.from('project_materials');
+    const query = includeBilling
+      ? table.select('*, category:material_categories(id, name), billing:billed_project_materials(material_id)')
+      : table.select('*, category:material_categories(id, name)');
+    const { data, error } = await query
       .eq('project_id', projectId)
       .order('created_at', { ascending: false });
     if (error) throw error;
@@ -363,6 +373,7 @@ export const api = {
       quantity: material.quantity,
       categoryId: material.category_id,
       categoryName: material.category?.name || null,
+      billed: includeBilling && Boolean(Array.isArray(material.billing) ? material.billing.length : material.billing),
       createdAt: material.created_at,
     }));
   },

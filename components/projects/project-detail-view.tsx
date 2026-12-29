@@ -29,6 +29,7 @@ interface ProjectImage {
 }
 
 interface ProjectMaterial {
+  billed: boolean;
   id: string;
   name: string;
   quantity: string;
@@ -89,9 +90,12 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
     queryKey: ['projectMembers', projectId], 
     queryFn: () => api.getProjectMembers(projectId) 
   });
-  const { data: materials, isLoading: materialsLoading } = useQuery<ProjectMaterial[]>({ 
-    queryKey: ['projectMaterials', projectId], 
-    queryFn: () => api.getProjectMaterials(projectId) as Promise<ProjectMaterial[]>
+  const { data: currentUser, isLoading: currentUserLoading } = useQuery({ queryKey: ['currentUser'], queryFn: api.getCurrentUser });
+  const isAdmin = currentUser?.role === 'admin';
+  const { data: materials, isLoading: materialsLoading, isError: materialsFailed, refetch: reloadMaterials } = useQuery<ProjectMaterial[]>({
+    queryKey: ['projectMaterials', projectId, currentUser?.id, isAdmin],
+    enabled: !!currentUser,
+    queryFn: () => api.getProjectMaterials(projectId, isAdmin)
   });
   const { data: materialCategories = [], isLoading: categoriesLoading } = useQuery<MaterialCategory[]>({
     queryKey: ['materialCategories', projectId],
@@ -99,7 +103,11 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   });
   const { data: allUsers, isLoading: usersLoading } = useQuery({ queryKey: ['users'], queryFn: api.getUsers });
   const { data: assignments, isLoading: assignmentsLoading } = useQuery({ queryKey: ['assignments'], queryFn: api.getAssignments });
-  const { data: currentUser, isLoading: currentUserLoading } = useQuery({ queryKey: ['currentUser'], queryFn: api.getCurrentUser });
+  const materialBilling = useMutation({
+    mutationFn: (item: ProjectMaterial) => api.setMaterialBilled(item.id, !item.billed),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['projectMaterials', projectId] }),
+    onError: () => toast.error('Abrechnungsstatus konnte nicht gespeichert werden.'),
+  });
 
   const noteMutation = useMutation({
     mutationFn: (text: string) => api.addProjectNote(projectId, text),
@@ -215,7 +223,15 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   if (projectFailed || !project || (project.isArchived && currentUser?.role !== 'admin')) return <div className="text-red-500">Auftrag nicht verfügbar.</div>;
 
   const client = clients?.find(c => c.id === project.clientId);
-  const isAdmin = currentUser?.role === 'admin';
+  const billingCheckbox = (item: ProjectMaterial) => (
+    <label className="inline-flex min-h-11 min-w-11 cursor-pointer items-center gap-2 text-xs text-slate-600 md:justify-center">
+      <input type="checkbox" className="size-4 accent-blue-600 disabled:opacity-50"
+        aria-label={`Abgerechnet · ${item.name} · ${item.quantity}`}
+        checked={item.billed} disabled={materialBilling.isPending || materialsFailed}
+        onChange={() => materialBilling.mutate(item)} />
+      <span className="md:hidden">Abgerechnet</span>
+    </label>
+  );
   const isArchived = project.isArchived;
   const canBookTime = Boolean(currentUser && !isArchived && client);
   const clientAddress = client?.address?.trim();
@@ -498,7 +514,9 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 onClose={() => setAddingMaterial(false)} />
             )}
             <div className="p-6">
-              {materialsLoading || categoriesLoading ? (
+              {materialsFailed ? (
+                <p role="alert" className="text-sm text-red-600">Materialliste konnte nicht geladen werden. <button type="button" className="underline" onClick={() => reloadMaterials()}>Erneut versuchen</button></p>
+              ) : materialsLoading || categoriesLoading ? (
                 <div className="text-slate-400 text-sm">Lade Material...</div>
               ) : !materials || materials.length === 0 ? (
                 <div className="text-center py-8 bg-slate-50 rounded-xl border border-dashed border-slate-200">
@@ -544,14 +562,21 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                                 <tr className="text-slate-400 font-semibold uppercase tracking-wider text-[11px] border-b border-slate-100">
                                   <th className="px-4 py-3">Bezeichnung</th>
                                   <th className="py-3">Anzahl</th>
+                                  {isAdmin && <th className="hidden py-3 text-center md:table-cell">Abgerechnet</th>}
                                   {!isArchived && <th className="py-3 text-right pr-4">Aktionen</th>}
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-50">
                                 {group.materials.map(item => (
                                   <tr key={item.id} className="group hover:bg-slate-50/50 transition-colors">
-                                    <td className="py-3 pl-4 pr-3 font-medium text-slate-700">{item.name}</td>
-                                    <td className="py-3 pr-3 text-slate-600">{item.quantity}</td>
+                                    <td className="py-3 pl-4 pr-3 font-medium text-slate-700">
+                                      <span className={isAdmin && item.billed ? 'line-through decoration-current/50' : ''}>{item.name}</span>
+                                      {isAdmin && <div className="md:hidden">{billingCheckbox(item)}</div>}
+                                    </td>
+                                    <td className="py-3 pr-3 text-slate-600">
+                                      <span className={isAdmin && item.billed ? 'line-through decoration-current/50' : ''}>{item.quantity}</span>
+                                    </td>
+                                    {isAdmin && <td className="hidden text-center md:table-cell">{billingCheckbox(item)}</td>}
                                     {!isArchived && <td className="py-3 text-right pr-4">
                                       <div className="responsive-card-actions flex items-center justify-end gap-1 transition-opacity">
                                         <button

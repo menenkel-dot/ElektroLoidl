@@ -25,6 +25,7 @@ const documentKeys = new Map();
 const newTimeEntries = [];
 const materialCategories = [];
 const materials = [];
+const billedMaterials = new Set();
 const billedEntries = new Set();
 const reportProjects = [
   { id: projectId, name: 'Neubau Musterstraße' },
@@ -89,13 +90,19 @@ function responseData(request) {
     }
     return materialCategories.filter(c => url.searchParams.get('project_id') === 'eq.' + c.project_id);
   }
+  if (url.pathname.endsWith('/billed_project_materials')) {
+    if (request.method === 'POST') billedMaterials.add(JSON.parse(request.postData).material_id);
+    if (request.method === 'DELETE') billedMaterials.delete(url.searchParams.get('material_id').slice(3));
+    return [];
+  }
   if (url.pathname.endsWith('/project_materials')) {
     if (request.method === 'POST') {
       for (const row of JSON.parse(request.postData)) {
         materials.push({ ...row, id: crypto.randomUUID(), created_at: new Date().toISOString() });
       }
     }
-    return materials.filter(m => url.searchParams.get('project_id') === 'eq.' + m.project_id);
+    return materials.filter(m => url.searchParams.get('project_id') === 'eq.' + m.project_id)
+      .map(m => ({ ...m, billing: billedMaterials.has(m.id) ? { material_id: m.id } : null }));
   }
   if (url.pathname.endsWith('/time_entries') && request.method === 'POST') {
     const [entry] = JSON.parse(request.postData);
