@@ -78,6 +78,7 @@ async function setup() {
       url text not null
     );
     create table public.time_entries (
+      description text,
       id uuid primary key default gen_random_uuid(),
       project_id uuid not null references public.projects(id) on delete cascade,
       user_id uuid not null references public.profiles(id),
@@ -167,12 +168,69 @@ async function setup() {
   await db.exec(migration);
   await db.exec(await readFile(new URL('../supabase/migrations/20260907201059_fix_audit_findings.sql', import.meta.url), 'utf8'));
   await db.exec(documentsMigration);
+  await db.exec(await readFile(new URL('../supabase/migrations/20261229192619_billed_time_entries.sql', import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261229192618_admin_project_note_updates.sql', import.meta.url), 'utf8'));
   return db;
 }
 
 async function asUser(db, userId) {
   await db.exec(`reset role; set role authenticated; select set_config('request.jwt.claim.sub', '${userId}', false);`);
 }
+
+test('admins can correct other authors’ notes only on active projects', async () => {
+  const db = await setup();
+  try {
+    await asUser(db, admin);
+    const edit = () => db.query("update project_notes set text = 'Korrektur' where project_id = $1 returning user_id", [project]);
+    assert.deepEqual((await edit()).rows, [{ user_id: employee }]);
+    await assert.rejects(db.query('update project_notes set user_id = $1', [admin]), /permission denied/);
+    await db.query("insert into project_notes(project_id,user_id,text) values($1,$2,'Admin')", [project, admin]);
+    await asUser(db, employee);
+    assert.deepEqual((await edit()).rows, [{ user_id: employee }]);
+    await asUser(db, admin);
+    await db.query('update projects set archived_at = now() where id = $1', [project]);
+    assert.deepEqual((await edit()).rows, []);
+  } finally {
+    await db.close();
+  }
+});
+
+test('only admins manage billing marks and employee corrections preserve them', async () => {
+  const db = await setup();
+  try {
+    const summary = async () => (await db.query('select get_project_time_summary($1) as result', [project])).rows[0].result;
+    await asUser(db, admin);
+    const before = await summary();
+    const id = before.entries[0].id;
+    assert.equal(before.entries[0].billed, false);
+    const mark = () => db.query('insert into billed_time_entries(entry_id) values ($1) on conflict do nothing', [id]);
+    await asUser(db, employee);
+    await assert.rejects(mark(), /row-level security/);
+    await asUser(db, admin);
+    await mark();
+    await mark();
+    const marked = await summary();
+    assert.equal(marked.entries[0].billed, true);
+    assert.equal(marked.total_minutes, before.total_minutes);
+    assert.deepEqual(marked.members, before.members);
+    await asUser(db, employee);
+    assert.equal((await db.query('delete from billed_time_entries returning entry_id')).rows.length, 0);
+    assert.equal((await db.query("update time_entries set description = 'Korrektur' where id = $1 returning id", [id])).rows.length, 1);
+    await db.exec('reset role');
+    await db.query("update profiles set role = 'admin' where id = $1", [otherEmployee]);
+    await asUser(db, otherEmployee);
+    assert.equal((await summary()).entries[0].billed, true);
+    await db.query('delete from billed_time_entries where entry_id = $1', [id]);
+    assert.deepEqual((await summary()).entries[0], { ...before.entries[0], description: 'Korrektur' });
+    await mark();
+    await asUser(db, employee);
+    await db.query('delete from time_entries where id = $1', [id]);
+    await asUser(db, admin);
+    assert.equal((await db.query('select * from billed_time_entries')).rows.length, 0);
+  } finally {
+    await db.close();
+  }
+});
 
 test('existing projects stay open and only admins can archive them', async () => {
   const db = await setup();

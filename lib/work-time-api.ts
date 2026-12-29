@@ -35,7 +35,7 @@ export type ProjectTimeSummary = {
   count: number;
   members: { user_id: string; name: string; minutes: number }[];
   entries: {
-    id: string; date: string; start_time: string; end_time: string;
+    id: string; date: string; start_time: string; end_time: string; billed: boolean;
     duration_minutes: number; description: string | null; name: string;
   }[];
 };
@@ -60,6 +60,13 @@ export const workTimeApi = {
     target_user: userId, daily_minutes: minutes, holiday_profile: region, preview_token: token,
   }),
   getRecentNotes: (cursor: NoteCursor) => rpc<RecentProjectNote[]>('get_recent_project_notes', cursor),
+  setBilled: async (entryId: string, billed: boolean) => {
+    const table = supabase.from('billed_time_entries');
+    const { error } = billed
+      ? await table.upsert({ entry_id: entryId }, { ignoreDuplicates: true })
+      : await table.delete().eq('entry_id', entryId);
+    if (error) throw error;
+  },
   getProjectTimes: (projectId: string, page: number) => rpc<ProjectTimeSummary>('get_project_time_summary', {
     target_project: projectId, page_number: page,
   }),

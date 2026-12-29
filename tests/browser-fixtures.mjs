@@ -23,6 +23,7 @@ const archivedProjectId = '20000000-0000-0000-0000-000000000002';
 const clientId = '40000000-0000-0000-0000-000000000001';
 const documentKeys = new Map();
 const newTimeEntries = [];
+const billedEntries = new Set();
 const reportProjects = [
   { id: projectId, name: 'Neubau Musterstraße' },
   { id: archivedProjectId, name: 'Sanierung Altbau' },
@@ -116,17 +117,22 @@ function responseData(request) {
   if (url.pathname.endsWith('/work_time_models')) return [admin,employee].map(p => ({user_id:p.id,effective_from:'2026-09-01',daily_minutes:null,monthly_hours:p.target_hours_monthly,holiday_profile:null}));
   if (url.pathname.endsWith('/get_work_balances')) return role === 'employee' ? [balance] : [balance, { ...balance, user_id: adminId, balance_hours: 20 }];
   if (url.pathname.endsWith('/get_recent_project_notes')) return [1,2,3].map(i=>({id:`note-${i}`,project_id:projectId,project_name:'Neubau Musterstraße',author_name:'Muster Mitarbeiter',created_at:'2026-09-03T10:30:00Z',text:`Notiz ${i}: Leitungen im Erdgeschoss fertig verlegt. Material geprüft. `+'Weitere Details zur Installation. '.repeat(10)}));
+  if (url.pathname.endsWith('/billed_time_entries')) {
+    if (request.method === 'POST') billedEntries.add(JSON.parse(request.postData).entry_id);
+    if (request.method === 'DELETE') billedEntries.delete(url.searchParams.get('entry_id').slice(3));
+    return [];
+  }
   if (url.pathname.endsWith('/get_project_time_summary')) {
     const recorded = newTimeEntries.filter(entry => entry.project_id === projectId);
     const entries = recorded.map(entry => ({
-      ...entry, name: entry.user_id === employeeId ? 'Muster Mitarbeiter' : 'Test Admin',
+      ...entry, billed: billedEntries.has(entry.id), name: entry.user_id === employeeId ? 'Muster Mitarbeiter' : 'Test Admin',
     }));
     return {
       total_minutes: 810 + recorded.reduce((total, entry) => total + entry.duration_minutes, 0),
       count: 3 + recorded.length,
       members: [{ user_id: employeeId, name: 'Muster Mitarbeiter', minutes: 810 }],
       entries: [...entries, ...[1, 2, 3].map(i => ({
-        id: `entry-${i}`, name: 'Muster Mitarbeiter', date: '2026-09-03',
+        id: `entry-${i}`, billed: billedEntries.has(`entry-${i}`), name: 'Muster Mitarbeiter', date: '2026-09-03',
         start_time: '08:00:00', end_time: '12:30:00', duration_minutes: 270,
         description: 'Elektroinstallation Erdgeschoss und Prüfung der Leitungen',
       }))],

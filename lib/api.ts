@@ -249,7 +249,6 @@ export const api = {
       .from('project_notes')
       .update({ text: trimmedText })
       .eq('id', id)
-      .eq('user_id', user.id)
       .select('id, text')
       .single();
     if (error) throw error;
