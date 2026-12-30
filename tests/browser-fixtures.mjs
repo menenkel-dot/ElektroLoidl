@@ -63,8 +63,9 @@ function responseData(request) {
   if (url.pathname.endsWith('/token')) return session;
   if (url.pathname.endsWith('/profiles')) return url.searchParams.has('id') ? profile : role === 'employee' ? [employee] : [admin, employee];
   if (url.pathname.endsWith('/get_employee_directory')) return [admin, employee].map(({ id, first_name, last_name, role }) => ({ id, first_name, last_name, role, avatar_url: null }));
+  if (url.pathname.endsWith('/preview_vacation_days')) return 1;
   if (url.pathname.endsWith('/absences')) return [
-    { id: absenceId, user_id: employeeId, type: 'vacation', start_date: '2026-12-10', end_date: '2026-12-11', status: 'approved' },
+    { id: absenceId, user_id: employeeId, type: 'vacation', start_date: '2026-12-10', end_date: '2026-12-11', status: 'approved', charged_vacation_days: 2 },
     { id: legacyAbsenceId, user_id: employeeId, type: 'sick', start_date: '2026-11-01', end_date: '2026-11-01', status: 'rejected' },
   ];
   if (url.pathname.endsWith('/absence_history')) {

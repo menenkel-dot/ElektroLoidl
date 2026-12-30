@@ -658,10 +658,20 @@ export const api = {
       type: a.type, 
       startDate: a.start_date, 
       endDate: a.end_date, 
-      status: a.status 
+      status: a.status,
+      chargedVacationDays: a.charged_vacation_days,
     }));
   },
   
+  previewVacationDays: async (userId: string, startDate: string, endDate: string): Promise<number> => {
+    const { data, error } = await supabase.rpc('preview_vacation_days', {
+      target_user: userId, first_day: startDate, last_day: endDate,
+    });
+    if (error) throw error;
+    if (typeof data !== 'number') throw new Error('Vorschau nicht verfügbar');
+    return data;
+  },
+
   getAbsenceHistory: async (absenceId: string) => {
     return fetchAllPages<{
       id: number;

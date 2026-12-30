@@ -18,6 +18,25 @@ interface Absence {
   startDate: string;
   endDate: string;
   status: 'pending' | 'approved' | 'rejected';
+  chargedVacationDays?: number;
+}
+
+function VacationCharge({ userId, startDate, endDate, status, chargedVacationDays }: Omit<Absence, 'type' | 'id'>) {
+  const preview = useQuery({
+    queryKey: ['absences', 'vacationPreview', userId, startDate, endDate],
+    queryFn: () => api.previewVacationDays(userId, startDate, endDate),
+    enabled: status === 'pending' && !!userId && !!startDate && !!endDate && endDate >= startDate,
+    retry: false,
+  });
+  if (!userId || !startDate || !endDate || endDate < startDate) return null;
+  const days = status === 'approved' ? chargedVacationDays : status === 'pending' ? preview.data : 0;
+  if (status === 'pending' && preview.isPending) return <p className="text-sm">Urlaubsabzug wird berechnet …</p>;
+  if (days == null || (status === 'pending' && preview.isError)) return <p className="text-sm">Urlaubsabzug nicht verfügbar</p>;
+  return (
+    <p className="text-sm font-medium text-slate-700">
+      {status === 'pending' ? 'Bei Genehmigung' : 'Vom Kontingent abgezogen'} · {days} {days === 1 ? 'Urlaubstag' : 'Urlaubstage'}
+    </p>
+  );
 }
 
 interface AbsenceUser {
@@ -193,6 +212,7 @@ export function AbsenceView() {
                       <p className="text-sm text-gray-500">
                         {label} &middot; {format(parseISO(absence.startDate), 'dd.MM.yyyy')} - {format(parseISO(absence.endDate), 'dd.MM.yyyy')}
                       </p>
+                      {absence.type === 'vacation' && <VacationCharge {...absence} />}
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
@@ -250,7 +270,9 @@ export function AbsenceView() {
                     )}
                   </div>
                 </div>
-                <AbsenceHistory absenceId={absence.id} typeLabels={typeLabels} />
+                <AbsenceHistory absenceId={absence.id} typeLabels={typeLabels}>
+                  {absence.type === 'vacation' && <VacationCharge {...absence} />}
+                </AbsenceHistory>
               </li>
             );
           })}
@@ -378,6 +400,11 @@ function AbsenceModal({ onClose, onSuccess, absence, currentUser, users }: {
                   <input type="date" required value={endDate} onChange={e => setEndDate(e.target.value)} className="block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 text-sm py-2 px-3 border" />
                 </div>
               </div>
+              {type === 'vacation' && (
+                <div aria-live="polite">
+                  <VacationCharge userId={userId} startDate={startDate} endDate={endDate} status="pending" />
+                </div>
+              )}
 
               <div className="pt-4 flex gap-3">
                 <button type="submit" disabled={saveMutation.isPending} className="flex-1 justify-center rounded-lg bg-blue-600 px-3 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 transition-colors">

@@ -179,6 +179,24 @@ test('weekly model: preview, charges, exact refunds, permissions and persistent 
   } finally { await db.close(); }
 });
 
+test('vacation preview follows approval rules and protects other accounts', async () => {
+  const db = await setup();
+  try {
+    await db.exec('reset role');
+    await db.exec(await migration('20261230200756_preview_vacation_days'));
+    await db.query('delete from work_time_models where user_id=$1', [employee]);
+    await db.query("insert into work_time_models(user_id,effective_from,daily_minutes,holiday_profile) values($1,'2026-09-01',array[510,510,510,510,300,0,0],'BY')",[employee]);
+    const preview = id => scalar(db, "select preview_vacation_days($1,'2026-12-24','2027-01-08')", [id]);
+    await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub','${employee}',false)`);
+    assert.equal(await preview(employee), 9);
+    await assert.rejects(preview(admin), /Kein Zugriff/);
+    await db.exec(`select set_config('request.jwt.claim.sub','${admin}',false)`);
+    const days = await preview(employee);
+    assert.equal(days, 9);
+    assert.equal(await scalar(db, "insert into absences(user_id,type,status,start_date,end_date) values($1,'vacation','approved','2026-12-24','2027-01-08') returning charged_vacation_days",[employee]), days);
+  } finally { await db.close(); }
+});
+
 test('Bavarian holidays, leave counts and minute precision',async()=>{
   const db=await setup();
   try {

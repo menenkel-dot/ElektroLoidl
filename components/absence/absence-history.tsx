@@ -23,7 +23,8 @@ function formatPeriod([start, end]: [string, string]) {
   return `${format(parseISO(start), 'dd.MM.yyyy')} – ${format(parseISO(end), 'dd.MM.yyyy')}`;
 }
 
-export function AbsenceHistory({ absenceId, typeLabels }: {
+export function AbsenceHistory({ absenceId, typeLabels, children }: {
+  children?: React.ReactNode;
   absenceId: string;
   typeLabels: Record<string, string>;
 }) {
@@ -38,7 +39,8 @@ export function AbsenceHistory({ absenceId, typeLabels }: {
     <details className="mt-3 text-sm" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary className="w-fit cursor-pointer font-medium text-slate-700">Historie</summary>
       {open && (
-        <div className="mt-2 rounded-lg bg-slate-50 p-3 text-slate-600">
+        <div className="mt-2 space-y-3 rounded-lg bg-slate-50 p-3 text-slate-600">
+          {children}
           {history.isPending ? <p role="status">Historie wird geladen …</p> : history.isError ? (
             <p role="alert">Die Historie konnte nicht geladen werden.{' '}
               <button type="button" className="underline" onClick={() => history.refetch()}>Erneut versuchen</button>
