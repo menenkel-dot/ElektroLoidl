@@ -190,6 +190,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
     onError: (error: Error) => toast.error(`Reaktivierung fehlgeschlagen: ${error.message}`),
   });
 
+  const billedCount = isAdmin ? materials?.filter(item => item.billed).length ?? 0 : 0;
   const materialGroups = useMemo(() => {
     const grouped = new Map<string, ProjectMaterial[]>();
     (materials || []).forEach(material => {
@@ -509,6 +510,23 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 )}
               </div>
             </div>
+            {isAdmin && materials && !materialsFailed && (
+              <dl aria-label="Abrechnung der Materialpositionen" aria-live="polite"
+                className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-slate-100 px-6 py-4 text-sm tabular-nums">
+                <div className="flex items-baseline gap-2">
+                  <dt className="text-slate-500">{materials.length === 1 ? 'Position' : 'Positionen'} gesamt</dt>
+                  <dd className="order-first text-xl font-bold text-slate-900">{materials.length}</dd>
+                </div>
+                <div className="ml-auto">
+                  <dt className="text-slate-500">Abgerechnet</dt>
+                  <dd className="font-semibold text-emerald-700 dark:text-emerald-400">{billedCount}</dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">Offen</dt>
+                  <dd className="font-semibold text-slate-900">{materials.length - billedCount}</dd>
+                </div>
+              </dl>
+            )}
             {!isArchived && addingMaterial && (
               <MaterialEntryForm key={projectId} projectId={projectId} categories={materialCategories}
                 onClose={() => setAddingMaterial(false)} />

@@ -357,14 +357,14 @@ export const api = {
   },
 
   getProjectMaterials: async (projectId: string, includeBilling: boolean) => {
-    const table = supabase.from('project_materials');
-    const query = includeBilling
-      ? table.select('*, category:material_categories(id, name), billing:billed_project_materials(material_id)')
-      : table.select('*, category:material_categories(id, name)');
-    const { data, error } = await query
-      .eq('project_id', projectId)
-      .order('created_at', { ascending: false });
-    if (error) throw error;
+    const data = await fetchAllPages((from, to) => {
+      const table = supabase.from('project_materials');
+      const query = includeBilling
+        ? table.select('*, category:material_categories(id, name), billing:billed_project_materials(material_id)')
+        : table.select('*, category:material_categories(id, name)');
+      return query.eq('project_id', projectId)
+        .order('created_at', { ascending: false }).order('id').range(from, to);
+    });
     return data.map(material => ({
       id: material.id,
       projectId: material.project_id,
