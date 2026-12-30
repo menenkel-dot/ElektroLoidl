@@ -660,11 +660,12 @@ export const api = {
       endDate: a.end_date, 
       status: a.status,
       chargedVacationDays: a.charged_vacation_days,
+      compTimeHours: a.comp_time_hours,
     }));
   },
   
-  previewVacationDays: async (userId: string, startDate: string, endDate: string): Promise<number> => {
-    const { data, error } = await supabase.rpc('preview_vacation_days', {
+  previewAbsenceCharge: async (type: 'vacation' | 'comp_time', userId: string, startDate: string, endDate: string): Promise<number> => {
+    const { data, error } = await supabase.rpc(type === 'comp_time' ? 'preview_comp_time_hours' : 'preview_vacation_days', {
       target_user: userId, first_day: startDate, last_day: endDate,
     });
     if (error) throw error;

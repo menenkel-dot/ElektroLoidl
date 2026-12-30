@@ -197,6 +197,25 @@ test('vacation preview follows approval rules and protects other accounts', asyn
   } finally { await db.close(); }
 });
 
+test('comp time preview matches approval and respects short Fridays, holidays and access', async () => {
+  const db = await setup();
+  try {
+    await db.exec('reset role');
+    await db.exec(await migration('20261230202041_preview_comp_time_hours'));
+    await db.query('delete from work_time_models where user_id=$1', [employee]);
+    await db.query("insert into work_time_models(user_id,effective_from,daily_minutes,holiday_profile) values($1,'2026-09-01',array[510,510,510,510,300,0,0],'BY')",[employee]);
+    const preview = (id, start, end = start) => scalar(db, 'select preview_comp_time_hours($1,$2,$3)::float8', [id,start,end]);
+    await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub','${employee}',false)`);
+    assert.equal(await preview(employee,'2026-12-18'),5);
+    assert.equal(await preview(employee,'2026-12-25'),0);
+    await assert.rejects(preview(admin,'2026-12-18'), /Kein Zugriff/);
+    await db.exec(`select set_config('request.jwt.claim.sub','${admin}',false)`);
+    const hours = await preview(employee,'2026-12-17','2026-12-20');
+    assert.equal(hours,13.5);
+    assert.equal(await scalar(db, "insert into absences(user_id,type,status,start_date,end_date) values($1,'comp_time','approved','2026-12-17','2026-12-20') returning comp_time_hours::float8",[employee]), hours);
+  } finally { await db.close(); }
+});
+
 test('Bavarian holidays, leave counts and minute precision',async()=>{
   const db=await setup();
   try {

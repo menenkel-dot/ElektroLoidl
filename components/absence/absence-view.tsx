@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import toast from 'react-hot-toast';
 import { AbsenceHistory } from './absence-history';
+import { formatHours } from '@/lib/work-time-api';
 
 // Definition der Typen für bessere Typsicherheit
 type AbsenceType = 'vacation' | 'sick' | 'comp_time';
@@ -19,22 +20,28 @@ interface Absence {
   endDate: string;
   status: 'pending' | 'approved' | 'rejected';
   chargedVacationDays?: number;
+  compTimeHours?: number;
 }
 
-function VacationCharge({ userId, startDate, endDate, status, chargedVacationDays }: Omit<Absence, 'type' | 'id'>) {
+function AbsenceCharge({ type, userId, startDate, endDate, status, chargedVacationDays, compTimeHours }: Omit<Absence, 'id'>) {
+  const isTime = type === 'comp_time';
+  const label = isTime ? 'Stundenabzug' : 'Urlaubsabzug';
   const preview = useQuery({
-    queryKey: ['absences', 'vacationPreview', userId, startDate, endDate],
-    queryFn: () => api.previewVacationDays(userId, startDate, endDate),
-    enabled: status === 'pending' && !!userId && !!startDate && !!endDate && endDate >= startDate,
+    queryKey: ['absences', 'chargePreview', type, userId, startDate, endDate],
+    queryFn: () => api.previewAbsenceCharge(isTime ? 'comp_time' : 'vacation', userId, startDate, endDate),
+    enabled: type !== 'sick' && status === 'pending' && !!userId && !!startDate && !!endDate && endDate >= startDate,
     retry: false,
   });
-  if (!userId || !startDate || !endDate || endDate < startDate) return null;
-  const days = status === 'approved' ? chargedVacationDays : status === 'pending' ? preview.data : 0;
-  if (status === 'pending' && preview.isPending) return <p className="text-sm">Urlaubsabzug wird berechnet …</p>;
-  if (days == null || (status === 'pending' && preview.isError)) return <p className="text-sm">Urlaubsabzug nicht verfügbar</p>;
+  if (type === 'sick' || !userId || !startDate || !endDate || endDate < startDate) return null;
+  const charged = isTime ? compTimeHours : chargedVacationDays;
+  const amount = status === 'approved' ? charged : status === 'pending' ? preview.data : 0;
+  if (status === 'pending' && preview.isPending) return <p className="text-sm">{label} wird berechnet …</p>;
+  if (amount == null || (status === 'pending' && preview.isError)) return <p className="text-sm">{label} nicht verfügbar</p>;
+  const deduction = isTime ? 'Vom Überstundenkonto abgezogen' : 'Vom Kontingent abgezogen';
+  const unit = isTime ? (amount === 1 ? 'Stunde' : 'Stunden') : (amount === 1 ? 'Urlaubstag' : 'Urlaubstage');
   return (
     <p className="text-sm font-medium text-slate-700">
-      {status === 'pending' ? 'Bei Genehmigung' : 'Vom Kontingent abgezogen'} · {days} {days === 1 ? 'Urlaubstag' : 'Urlaubstage'}
+      {status === 'pending' ? 'Bei Genehmigung' : deduction} · {isTime ? formatHours(amount) : amount} {unit}
     </p>
   );
 }
@@ -212,7 +219,7 @@ export function AbsenceView() {
                       <p className="text-sm text-gray-500">
                         {label} &middot; {format(parseISO(absence.startDate), 'dd.MM.yyyy')} - {format(parseISO(absence.endDate), 'dd.MM.yyyy')}
                       </p>
-                      {absence.type === 'vacation' && <VacationCharge {...absence} />}
+                      <AbsenceCharge {...absence} />
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
@@ -271,7 +278,7 @@ export function AbsenceView() {
                   </div>
                 </div>
                 <AbsenceHistory absenceId={absence.id} typeLabels={typeLabels}>
-                  {absence.type === 'vacation' && <VacationCharge {...absence} />}
+                  <AbsenceCharge {...absence} />
                 </AbsenceHistory>
               </li>
             );
@@ -400,9 +407,9 @@ function AbsenceModal({ onClose, onSuccess, absence, currentUser, users }: {
                   <input type="date" required value={endDate} onChange={e => setEndDate(e.target.value)} className="block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 text-sm py-2 px-3 border" />
                 </div>
               </div>
-              {type === 'vacation' && (
+              {type !== 'sick' && (
                 <div aria-live="polite">
-                  <VacationCharge userId={userId} startDate={startDate} endDate={endDate} status="pending" />
+                  <AbsenceCharge type={type} userId={userId} startDate={startDate} endDate={endDate} status="pending" />
                 </div>
               )}
 

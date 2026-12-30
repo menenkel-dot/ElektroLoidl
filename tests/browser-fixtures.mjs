@@ -64,9 +64,11 @@ function responseData(request) {
   if (url.pathname.endsWith('/profiles')) return url.searchParams.has('id') ? profile : role === 'employee' ? [employee] : [admin, employee];
   if (url.pathname.endsWith('/get_employee_directory')) return [admin, employee].map(({ id, first_name, last_name, role }) => ({ id, first_name, last_name, role, avatar_url: null }));
   if (url.pathname.endsWith('/preview_vacation_days')) return 1;
+  if (url.pathname.endsWith('/preview_comp_time_hours')) return 5;
   if (url.pathname.endsWith('/absences')) return [
     { id: absenceId, user_id: employeeId, type: 'vacation', start_date: '2026-12-10', end_date: '2026-12-11', status: 'approved', charged_vacation_days: 2 },
     { id: legacyAbsenceId, user_id: employeeId, type: 'sick', start_date: '2026-11-01', end_date: '2026-11-01', status: 'rejected' },
+    { id: '50000000-0000-0000-0000-000000000003', user_id: employeeId, type: 'comp_time', start_date: '2026-10-12', end_date: '2026-10-12', status: 'approved', comp_time_hours: 8.5 },
   ];
   if (url.pathname.endsWith('/absence_history')) {
     const legacy = url.searchParams.get('absence_id') === `eq.${legacyAbsenceId}`;
