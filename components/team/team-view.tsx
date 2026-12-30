@@ -6,7 +6,7 @@ import { User, Mail, Plus, Shield, UserCircle, CheckCircle2, Clock, Calendar, Tr
 import { useState } from 'react';
 import toast from 'react-hot-toast';
 import { WorkModelModal } from './work-model-modal';
-import { VacationEditor, useVacationYear } from '@/components/absence/vacation-account';
+import { VacationEditor, useVacationBalances, useVacationYear } from '@/components/absence/vacation-account';
 import { workTimeApi, formatHours } from '@/lib/work-time-api';
 
 const MENU_ITEMS = [
@@ -29,6 +29,7 @@ export function TeamView() {
   const { data: users, isLoading } = useQuery({ queryKey: ['users'], queryFn: api.getUsers });
   const { data: currentUser } = useQuery({ queryKey: ['currentUser'], queryFn: api.getCurrentUser });
   const vacation = useVacationYear(currentUser?.id);
+  const nextVacation = useVacationBalances(currentUser?.role === 'admin' ? currentUser.id : undefined, vacation.year + 1);
   const modelsQuery = useQuery({ queryKey: ['workModels', currentUser?.id], queryFn: workTimeApi.getModels, enabled: Boolean(currentUser) });
   const modelFor = (id: string) => modelsQuery.data?.find(model => model.user_id === id);
 
@@ -79,11 +80,9 @@ export function TeamView() {
         )}
       </div>
 
-      {isAdmin && <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-3 text-sm font-semibold text-slate-700">Urlaubsjahr {vacation.picker}</label>
-        <span className="text-xs text-slate-500">Änderungen pro Person speichern. Der Übertrag wird automatisch berechnet.</span>
-        {vacation.query.isError && <button className="text-sm text-red-600" onClick={() => vacation.query.refetch()}>Urlaubskonten erneut laden</button>}
-      </div>}
+      {isAdmin && [vacation, nextVacation].map(({ year, query }) => query.isError && (
+        <button key={year} className="text-sm text-red-600" onClick={() => query.refetch()}>Urlaubskonten {year} erneut laden</button>
+      ))}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {users?.map(user => (
           <div key={user.id} className="bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col group relative">
@@ -119,8 +118,10 @@ export function TeamView() {
                 </div>
               </div>}
               
-              {isAdmin && vacation.account(user.id) && <VacationEditor key={vacation.year} userId={user.id}
-                year={vacation.year} balance={vacation.account(user.id)!} />}
+              {isAdmin && [vacation, nextVacation].map(({ year, account }) => {
+                const balance = account(user.id);
+                return balance && <VacationEditor key={year} userId={user.id} year={year} balance={balance} />;
+              })}
               {(isAdmin || user.id === currentUser?.id) && <div className="mt-6 pt-4 border-t border-slate-50">
                  <div className="text-[12px] font-semibold text-slate-400 uppercase tracking-wider mb-3">Sichtbare Menüpunkte</div>
                  <div className="flex flex-wrap gap-1.5">

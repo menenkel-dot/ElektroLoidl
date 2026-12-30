@@ -30,6 +30,17 @@ export function useVacationYear(viewer?: string) {
       window.removeEventListener('focus', refresh);
     };
   }, []);
+  const balances = useVacationBalances(viewer, year);
+  const picker = (
+    <select aria-label="Urlaubsjahr" value={year} onChange={event => select(Number(event.target.value))}
+      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800">
+      {Array.from({ length: current + 3 - 2026 }, (_, i) => <option key={i}>{2026 + i}</option>)}
+    </select>
+  );
+  return { ...balances, picker };
+}
+
+export function useVacationBalances(viewer: string | undefined, year: number) {
   const query = useQuery({
     queryKey: ['absences', 'annual', viewer, year],
     enabled: !!viewer,
@@ -39,13 +50,7 @@ export function useVacationYear(viewer?: string) {
       return data as Balance[];
     },
   });
-  const picker = (
-    <select aria-label="Urlaubsjahr" value={year} onChange={event => select(Number(event.target.value))}
-      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800">
-      {Array.from({ length: current + 3 - 2026 }, (_, i) => <option key={i}>{2026 + i}</option>)}
-    </select>
-  );
-  return { year, picker, query, account: (id?: string) => query.data?.find(row => row.user_id === id) };
+  return { year, query, account: (id?: string) => query.data?.find(row => row.user_id === id) };
 }
 
 export function VacationEditor({ userId, year, balance }: { userId: string; year: number; balance: Balance }) {
@@ -70,9 +75,9 @@ export function VacationEditor({ userId, year, balance }: { userId: string; year
       event.preventDefault();
       save.mutate(Number(draft ?? balance.entitlement));
     }}>
-      <label htmlFor={`days-${userId}`} className="text-sm font-semibold text-slate-800">Jahresanspruch {year} in Tagen</label>
+      <label htmlFor={`days-${year}-${userId}`} className="text-sm font-semibold text-slate-800">Jahresanspruch {year} in Tagen</label>
       <div className="flex items-center gap-2">
-        <input id={`days-${userId}`} type="number" min="0" max="366" required disabled={save.isPending}
+        <input id={`days-${year}-${userId}`} type="number" min="0" max="366" required disabled={save.isPending}
           value={draft ?? balance.entitlement} onChange={event => setDraft(event.target.value)}
           className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm" />
         <button disabled={save.isPending || (draft === undefined && !balance.inherited)}
@@ -80,7 +85,7 @@ export function VacationEditor({ userId, year, balance }: { userId: string; year
           {save.isPending ? 'Speichert…' : 'Speichern'}
         </button>
       </div>
-      {balance.inherited && <p className="text-xs text-slate-500">Vom Vorjahr übernommen. Speichern legt den Anspruch für {year} fest.</p>}
+      {balance.inherited && <p className="text-xs text-slate-500">Automatisch aus {year - 1} übernommen. Mit „Speichern“ für {year} festlegen.</p>}
       <p className="text-xs text-slate-600">Übertrag {balance.carry} · Genehmigt {balance.approved} · Verfügbar {balance.remaining}</p>
     </form>
   );
