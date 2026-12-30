@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import toast from 'react-hot-toast';
 import { AbsenceHistory } from './absence-history';
+import { useVacationYear } from './vacation-account';
 import { formatHours } from '@/lib/work-time-api';
 
 // Definition der Typen für bessere Typsicherheit
@@ -79,8 +80,9 @@ export function AbsenceView() {
     isError: isUsersError,
     refetch: refetchUsers,
   } = useQuery({ queryKey: ['users'], queryFn: api.getUsers, enabled: isAdmin });
-  const employeeVacationBalances = (users || [])
-    .filter(user => user.role === 'employee')
+  const vacation = useVacationYear(currentUser?.id);
+  const employeeVacationBalances = (isAdmin ? users || [] : currentUser ? [currentUser] : [])
+    .filter(user => !isAdmin || user.role === 'employee' || user.id === currentUser?.id)
     .sort((a, b) => a.name.localeCompare(b.name, 'de'));
 
   const updateStatusMutation = useMutation({
@@ -141,43 +143,51 @@ export function AbsenceView() {
         </button>
       </div>
 
-      {isAdmin && (
+      {currentUser && (
         <section className="overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm" aria-labelledby="vacation-balances-heading">
           <div className="border-b border-gray-100 px-5 py-4 sm:px-6">
-            <h3 id="vacation-balances-heading" className="text-base font-semibold text-gray-900">Urlaubskonten der Mitarbeiter</h3>
-            <p className="mt-1 text-sm text-gray-500">Genommen werden ausschließlich genehmigte Urlaubstage berücksichtigt.</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 id="vacation-balances-heading" className="text-base font-semibold text-gray-900">{isAdmin ? 'Urlaubskonten' : 'Mein Urlaubskonto'}</h3>
+              {vacation.picker}
+            </div>
+            <p className="mt-1 text-sm text-gray-500">Alle Angaben in Tagen. Genehmigter Urlaub zählt für das Jahr, in das der jeweilige Urlaubstag fällt.</p>
           </div>
 
-          {areUsersLoading ? (
+          {areUsersLoading || vacation.query.isPending ? (
             <div className="px-6 py-8 text-sm text-slate-500">Lade Urlaubskonten...</div>
-          ) : isUsersError ? (
+          ) : isUsersError || vacation.query.isError ? (
             <div className="px-6 py-8 text-sm text-red-600">
               Die Urlaubskonten konnten nicht geladen werden.{' '}
-              <button type="button" onClick={() => refetchUsers()} className="font-semibold underline underline-offset-2">
+              <button type="button" onClick={() => { if (isAdmin) refetchUsers(); vacation.query.refetch(); }} className="font-semibold underline underline-offset-2">
                 Erneut versuchen
               </button>
             </div>
           ) : employeeVacationBalances.length === 0 ? (
             <div className="px-6 py-8 text-sm italic text-slate-500">Keine Mitarbeiter vorhanden.</div>
           ) : (
-            <div className="grid gap-px bg-gray-100 sm:grid-cols-2 xl:grid-cols-3">
+            <div className={isAdmin ? 'grid gap-px bg-gray-100 lg:grid-cols-2' : ''}>
               {employeeVacationBalances.map(user => {
-                const total = user.vacationTotal ?? 0;
-                const used = user.vacationUsed ?? 0;
-                const remaining = total - used;
+                const account = vacation.account(user.id);
+                if (!account) return <p key={user.id} className="bg-white p-5 text-sm text-slate-500">{user.name} · Kein Urlaubskonto für {vacation.year}</p>;
+                const { entitlement, carry, approved: used, remaining } = account;
+                const total = entitlement + carry;
                 const progress = total > 0 ? Math.min(100, Math.max(0, (used / total) * 100)) : 0;
 
                 return (
                   <article key={user.id} className="bg-white p-5 sm:p-6">
                     <p className="truncate text-sm font-semibold text-gray-900" title={user.name}>{user.name}</p>
-                    <div className="mt-4 grid grid-cols-3 gap-3 text-center">
+                    <div className="mt-4 grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
                       <div>
-                        <p className="text-xl font-semibold text-gray-900">{total}</p>
+                        <p className="text-xl font-semibold text-gray-900">{entitlement}</p>
                         <p className="mt-0.5 text-xs text-gray-500">Anspruch</p>
                       </div>
                       <div>
+                        <p className="text-xl font-semibold text-gray-900">{carry > 0 ? '+' : ''}{carry}</p>
+                        <p className="mt-0.5 text-xs text-gray-500">Übertrag</p>
+                      </div>
+                      <div>
                         <p className="text-xl font-semibold text-blue-600">{used}</p>
-                        <p className="mt-0.5 text-xs text-gray-500">Genommen</p>
+                        <p className="mt-0.5 text-xs text-gray-500">Genehmigt</p>
                       </div>
                       <div>
                         <p className={`text-xl font-semibold ${remaining < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{remaining}</p>

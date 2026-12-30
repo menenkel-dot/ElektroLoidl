@@ -162,7 +162,7 @@ test('weekly model: preview, charges, exact refunds, permissions and persistent 
     await assert.rejects(scalar(db,'select get_project_time_summary(gen_random_uuid())'),/Administrator/);
     // Date-target tests run as DB owner only; helpers are not callable by employees.
     await assert.rejects(scalar(db,"select private.day_target($1,'2026-09-04')",[employee]),/permission denied/);
-    await db.exec('reset role');
+    await db.exec("reset role; select set_config('request.jwt.claim.sub','',false)");
     await db.query('update profiles set accounting_since=$1 where id=$2',['2026-09-01',employee]);
     await db.query('delete from work_time_models where user_id=$1',[employee]);
     await db.query("insert into work_time_models(user_id,effective_from,daily_minutes,holiday_profile) values($1,'2026-09-01',array[510,510,510,510,300,0,0],'BY')",[employee]);
@@ -176,6 +176,47 @@ test('weekly model: preview, charges, exact refunds, permissions and persistent 
     const january = await scalar(db,"select private.work_balance($1,'2027-01-01')",[employee]);
     const december = await scalar(db,"select private.work_balance($1,'2026-12-31')",[employee]);
     assert.equal(january.balance_hours,december.balance_hours);
+  } finally { await db.close(); }
+});
+
+test('annual vacation splits years, carries signed balances and preserves overrides', async () => {
+  const db = await setup();
+  try {
+    await db.exec(`reset role;
+      create function auth.role() returns text language sql as $$ select current_user::text $$;
+      delete from work_time_models where user_id='${employee}';
+      insert into work_time_models(user_id,effective_from,daily_minutes,holiday_profile)
+        values('${employee}','2026-01-01',array[510,510,510,510,300,0,0],'BY');
+      set role authenticated;`);
+    await db.query('update profiles set vacation_total=10 where id=$1',[employee]);
+    const book = (start,end) => scalar(db,"insert into absences(user_id,type,status,start_date,end_date) values($1,'vacation','approved',$2,$3) returning id",[employee,start,end]);
+    const old = await book('2026-12-07','2026-12-11');
+    await book('2026-12-24','2027-01-08');
+    await db.exec('reset role');
+    await db.exec(await migration('20261230203932_annual_vacation'));
+    const newId = await scalar(db,"insert into profiles(id,role,vacation_total) values(gen_random_uuid(),'employee',0) returning id");
+    assert.equal(await scalar(db,`select days::int from vacation_entitlements
+      where user_id=$1 and calendar_year=extract(year from now() at time zone 'Europe/Berlin')`,[newId]),0);
+    assert.equal(await scalar(db,'select count(*)::int from vacation_entitlements where user_id=$1',[newId]),1);
+    await db.exec('set role authenticated');
+    const save = (year,days) => db.query('select save_vacation_entitlement($1,$2,$3)',[employee,year,days]);
+    const balance = async year => (await db.query('select entitlement::int, inherited, carry::int, approved::int, remaining::int from get_vacation_balances($1) where user_id=$2',[year,employee])).rows[0];
+    assert.deepEqual(await balance(2026),{entitlement:10,inherited:false,carry:0,approved:10,remaining:0});
+    assert.deepEqual(await balance(2027),{entitlement:10,inherited:true,carry:0,approved:4,remaining:6});
+    await save(2027,0);
+    await save(2028,30);
+    assert.equal((await balance(2028)).remaining,26);
+    assert.equal((await balance(2029)).remaining,56);
+    await db.query('delete from absences where id=$1',[old]);
+    assert.deepEqual(await balance(2027),{entitlement:0,inherited:false,carry:5,approved:4,remaining:1});
+    assert.equal((await balance(2029)).remaining,61);
+    await save(2026,12);
+    assert.equal((await balance(2029)).remaining,63);
+    await db.exec(`select set_config('request.jwt.claim.sub','${employee}',false)`);
+    assert.equal(await scalar(db,'select count(*)::int from get_vacation_balances(2027)'),1);
+    assert.equal((await balance(2027)).remaining,3);
+    await assert.rejects(save(2027,30),/Administrator/);
+    await assert.rejects(db.exec('update vacation_entitlements set days=20'), /permission denied/);
   } finally { await db.close(); }
 });
 

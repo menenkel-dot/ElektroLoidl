@@ -7,6 +7,8 @@ import { RecentProjectNotes } from './recent-project-notes';
 import Link from 'next/link';
 import { format } from 'date-fns';
 
+import { useVacationYear } from '@/components/absence/vacation-account';
+
 export function DashboardView() {
   const { data: userProfile, isLoading: profileLoading } = useQuery({
     queryKey: ['currentUser'],
@@ -31,6 +33,7 @@ export function DashboardView() {
   const balances = useQuery({ queryKey: ['workBalances', userProfile?.id], queryFn: workTimeApi.getBalances, enabled: Boolean(userProfile) });
 
   const isLoading = profileLoading || entriesLoading || projectsLoading;
+  const vacation = useVacationYear(userProfile?.id);
 
   if (isLoading) {
     return <div className="text-slate-500">Lade Dashboard...</div>;
@@ -50,7 +53,7 @@ export function DashboardView() {
 
   // Urlaubssaldo
   const openAbsences = absences?.filter(a => a.userId === userProfile?.id && a.status === 'pending').length || 0;
-  const remainingVacation = (userProfile?.vacationTotal || 0) - (userProfile?.vacationUsed || 0);
+  const remainingVacation = vacation.account(userProfile?.id)?.remaining;
 
   return (
     <div className="space-y-6">
@@ -71,8 +74,8 @@ export function DashboardView() {
         </div>
         
         <div className="bg-white p-5 rounded-xl border border-slate-200">
-          <div className="text-[12px] text-slate-500 uppercase tracking-[0.05em] mb-2 leading-none">Urlaubssaldo</div>
-          <div className="text-[24px] font-bold text-slate-900 leading-none">{remainingVacation} Tage</div>
+          <div className="text-[12px] text-slate-500 uppercase tracking-[0.05em] mb-2 leading-none">Urlaubssaldo {vacation.year}</div>
+          <div className="text-[24px] font-bold text-slate-900 leading-none">{remainingVacation ?? '–'} Tage</div>
           <div className="text-[12px] mt-1 text-slate-800 font-medium">{openAbsences} Anträge offen</div>
         </div>
         

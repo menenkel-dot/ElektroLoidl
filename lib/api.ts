@@ -503,7 +503,6 @@ export const api = {
       last_name: updates.lastName,
       role: updates.role,
       target_hours_monthly: updates.targetHoursMonthly,
-      vacation_total: updates.vacationTotal,
       permissions: updates.permissions,
       updated_at: new Date().toISOString()
     }).eq('id', id).select().single();

@@ -27,6 +27,7 @@ const materialCategories = [];
 const materials = [];
 const billedMaterials = new Set();
 const billedEntries = new Set();
+const annualDays = new Map();
 const reportProjects = [
   { id: projectId, name: 'Neubau Musterstraße' },
   { id: archivedProjectId, name: 'Sanierung Altbau' },
@@ -63,6 +64,25 @@ function responseData(request) {
   if (url.pathname.endsWith('/token')) return session;
   if (url.pathname.endsWith('/profiles')) return url.searchParams.has('id') ? profile : role === 'employee' ? [employee] : [admin, employee];
   if (url.pathname.endsWith('/get_employee_directory')) return [admin, employee].map(({ id, first_name, last_name, role }) => ({ id, first_name, last_name, role, avatar_url: null }));
+  if (url.pathname.endsWith('/save_vacation_entitlement')) {
+    const { target_user, target_year, annual_days } = JSON.parse(request.postData);
+    annualDays.set(target_user + target_year, annual_days);
+    return [];
+  }
+  if (url.pathname.endsWith('/get_vacation_balances')) {
+    const { target_year } = JSON.parse(request.postData);
+    return (role === 'employee' ? [employee] : [admin,employee]).map(({ id }) => {
+      let carry = 0, entitlement = id === employeeId ? 10 : 30;
+      for (let year = 2026; year <= target_year; year++) {
+        entitlement = annualDays.get(id + year) ?? entitlement;
+        const approved = id === employeeId ? (year === 2026 ? 10 : year === 2027 ? 4 : 0) : 0;
+        const remaining = entitlement + carry - approved;
+        if (year === target_year) return { user_id: id, carry, entitlement, approved, remaining,
+          inherited: year > 2026 && !annualDays.has(id + year) };
+        carry = remaining;
+      }
+    });
+  }
   if (url.pathname.endsWith('/preview_vacation_days')) return 1;
   if (url.pathname.endsWith('/preview_comp_time_hours')) return 5;
   if (url.pathname.endsWith('/absences')) return [

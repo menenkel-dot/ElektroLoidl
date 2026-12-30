@@ -6,6 +6,7 @@ import { User, Mail, Plus, Shield, UserCircle, CheckCircle2, Clock, Calendar, Tr
 import { useState } from 'react';
 import toast from 'react-hot-toast';
 import { WorkModelModal } from './work-model-modal';
+import { VacationEditor, useVacationYear } from '@/components/absence/vacation-account';
 import { workTimeApi, formatHours } from '@/lib/work-time-api';
 
 const MENU_ITEMS = [
@@ -27,6 +28,7 @@ export function TeamView() {
   const [workModelUser, setWorkModelUser] = useState<{ id: string; name: string } | null>(null);
   const { data: users, isLoading } = useQuery({ queryKey: ['users'], queryFn: api.getUsers });
   const { data: currentUser } = useQuery({ queryKey: ['currentUser'], queryFn: api.getCurrentUser });
+  const vacation = useVacationYear(currentUser?.id);
   const modelsQuery = useQuery({ queryKey: ['workModels', currentUser?.id], queryFn: workTimeApi.getModels, enabled: Boolean(currentUser) });
   const modelFor = (id: string) => modelsQuery.data?.find(model => model.user_id === id);
 
@@ -34,6 +36,7 @@ export function TeamView() {
     mutationFn: api.deleteUser,
     onSuccess: () => {
       toast.success('Mitarbeiter erfolgreich gelöscht');
+      queryClient.invalidateQueries({ queryKey: ['absences', 'annual'] });
       queryClient.invalidateQueries({ queryKey: ['users'] });
     },
     onError: (error: any) => {
@@ -76,6 +79,11 @@ export function TeamView() {
         )}
       </div>
 
+      {isAdmin && <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-3 text-sm font-semibold text-slate-700">Urlaubsjahr {vacation.picker}</label>
+        <span className="text-xs text-slate-500">Änderungen pro Person speichern. Der Übertrag wird automatisch berechnet.</span>
+        {vacation.query.isError && <button className="text-sm text-red-600" onClick={() => vacation.query.refetch()}>Urlaubskonten erneut laden</button>}
+      </div>}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {users?.map(user => (
           <div key={user.id} className="bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col group relative">
@@ -107,10 +115,12 @@ export function TeamView() {
                 </div>
                 <div className="flex items-center gap-2 text-[12px] text-slate-600">
                    <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                   <span>{user.vacationTotal} Tage Urlaub</span>
+                   <span>{vacation.account(user.id)?.entitlement ?? '–'} Tage Urlaub {vacation.year}</span>
                 </div>
               </div>}
               
+              {isAdmin && vacation.account(user.id) && <VacationEditor key={vacation.year} userId={user.id}
+                year={vacation.year} balance={vacation.account(user.id)!} />}
               {(isAdmin || user.id === currentUser?.id) && <div className="mt-6 pt-4 border-t border-slate-50">
                  <div className="text-[12px] font-semibold text-slate-400 uppercase tracking-wider mb-3">Sichtbare Menüpunkte</div>
                  <div className="flex flex-wrap gap-1.5">
@@ -170,6 +180,7 @@ export function TeamView() {
           onSuccess={() => {
             queryClient.invalidateQueries({ queryKey: ['users'] });
             queryClient.invalidateQueries({ queryKey: ['workModels'] });
+            queryClient.invalidateQueries({ queryKey: ['absences', 'annual'] });
             queryClient.invalidateQueries({ queryKey: ['workBalances'] });
             queryClient.invalidateQueries({ queryKey: ['currentUser'] });
             setIsModalOpen(false);
@@ -274,7 +285,7 @@ function UserModal({ user, onClose, onSuccess, hasWeeklyModel }: { user?: any, o
   const [password, setPassword] = useState(''); // Nur bei Neuanlage nötig
   const [role, setRole] = useState(user?.role || 'employee');
   const [targetHours, setTargetHours] = useState(user?.targetHoursMonthly?.toString() || '160');
-  const [vacationDays, setVacationDays] = useState(user?.vacationTotal?.toString() ?? '30');
+  const [vacationDays, setVacationDays] = useState('30');
   const [visibleItems, setVisibleItems] = useState<string[]>(user?.permissions?.visible_menu_items || ['dashboard', 'time', 'absence']);
 
   const createMutation = useMutation({
@@ -314,7 +325,7 @@ function UserModal({ user, onClose, onSuccess, hasWeeklyModel }: { user?: any, o
       lastName,
       role,
       targetHoursMonthly: Number(targetHours),
-      vacationTotal: Number(vacationDays),
+      ...(!user && { vacationTotal: Number(vacationDays) }),
       permissions: { visible_menu_items: visibleItems }
     };
 
@@ -368,10 +379,10 @@ function UserModal({ user, onClose, onSuccess, hasWeeklyModel }: { user?: any, o
                   <input required disabled={hasWeeklyModel} min="0" max="744" step="any" type="number" value={targetHours} onChange={e => setTargetHours(e.target.value)} className="block w-full rounded-lg border-slate-200 shadow-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-[14px] py-2.5 px-3 border disabled:opacity-40" />
                   <p className="mt-1 text-xs text-slate-500">{hasWeeklyModel ? 'Das Wochenmodell ist maßgeblich. Änderungen über „Arbeitszeitmodell“.' : 'Optional nach dem Speichern über „Arbeitszeitmodell“ auf Wochenstunden umstellen.'}</p>
                 </div>
-                <div>
+                {!user && <div>
                   <label className="block text-[13px] font-semibold text-slate-700 mb-1.5">Urlaubstage (Jahr)</label>
                   <input required min="0" max="366" step="1" type="number" value={vacationDays} onChange={e => setVacationDays(e.target.value)} className="block w-full rounded-lg border-slate-200 shadow-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-[14px] py-2.5 px-3 border" />
-                </div>
+                </div>}
 
                 <div className="md:col-span-2">
                   <label className="block text-[13px] font-semibold text-slate-700 mb-1.5">Rolle</label>
